@@ -4,25 +4,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
   <title>Localisation géographique</title>
 
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-  >
+  <link rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      font-family: Arial, sans-serif;
+      padding: 30px 15px;
       background: #10111a;
       color: white;
-      min-height: 100vh;
-      padding: 30px 15px;
+      font-family: Arial, sans-serif;
     }
 
     .container {
@@ -46,7 +42,7 @@
     .info {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 15px;
+      gap: 14px;
     }
 
     .item {
@@ -68,33 +64,26 @@
     }
 
     #map {
-      height: 400px;
-      border-radius: 10px;
+      height: 380px;
       margin-top: 20px;
-      background: #252638;
+      border-radius: 10px;
     }
 
     #status {
-      text-align: center;
       color: #c4b5fd;
-      padding: 15px;
+      text-align: center;
     }
 
     .privacy {
+      color: #999;
       font-size: 12px;
-      color: #aaa;
       line-height: 1.6;
       margin-top: 20px;
     }
 
-    @media (max-width: 550px) {
-      .info {
-        grid-template-columns: 1fr;
-      }
-
-      #map {
-        height: 300px;
-      }
+    @media(max-width:550px) {
+      .info { grid-template-columns: 1fr; }
+      #map { height: 300px; }
     }
   </style>
 </head>
@@ -107,7 +96,7 @@
 
   <div class="card">
 
-    <p id="status">Recherche de la localisation approximative...</p>
+    <p id="status">Recherche de la zone géographique...</p>
 
     <div class="info">
 
@@ -127,17 +116,17 @@
       </div>
 
       <div class="item">
-        <span>Adresse IP</span>
-        <strong id="ip">En attente</strong>
+        <span>Date et heure</span>
+        <strong id="date">En attente</strong>
       </div>
 
       <div class="item">
-        <span>Latitude</span>
+        <span>Latitude approximative</span>
         <strong id="latitude">En attente</strong>
       </div>
 
       <div class="item">
-        <span>Longitude</span>
+        <span>Longitude approximative</span>
         <strong id="longitude">En attente</strong>
       </div>
 
@@ -146,11 +135,13 @@
     <div id="map"></div>
 
     <p class="privacy">
-      Information : cette page utilise un service de géolocalisation
-      par adresse IP afin d'estimer la ville et la région du visiteur.
-      Cette localisation est approximative et ne permet pas de
-      déterminer une adresse personnelle précise.
-      L'adresse IP est transmise au prestataire de géolocalisation.
+      Cette page utilise un service de géolocalisation par adresse IP
+      afin d'estimer la zone géographique du visiteur. La localisation
+      n'est pas précise. Les informations géographiques et la date
+      de visite peuvent être transmises par email à l'administrateur
+      du site. L'adresse IP complète n'est pas enregistrée dans
+      la notification email.
+      Pour plus d'informations, consultez la politique de confidentialité.
     </p>
 
   </div>
@@ -159,6 +150,75 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <script>
+
+const FORM_ENDPOINT =
+  "https://formsubmit.co/ajax/37b0725f98a77c6a4ebbb963208666ad";
+
+const STORAGE_KEY = "geo_notification_last";
+const COOLDOWN = 30 * 60 * 1000;
+
+async function sendNotification(data) {
+
+  // Limite les notifications répétées sur le même navigateur.
+  const now = Date.now();
+
+  try {
+    const last = Number(localStorage.getItem(STORAGE_KEY) || 0);
+
+    if (now - last < COOLDOWN) {
+      return;
+    }
+  } catch (error) {
+    // Si le stockage est indisponible, on poursuit.
+  }
+
+  const date = new Date().toLocaleString("fr-FR", {
+    timeZone: "Europe/Paris"
+  });
+
+  const message = `
+Nouvelle visite sur le site.
+
+Ville : ${data.city}
+Région : ${data.region}
+Pays : ${data.country}
+
+Latitude approximative : ${data.latitude}
+Longitude approximative : ${data.longitude}
+
+Date et heure : ${date}
+
+Localisation estimée par adresse IP.
+Adresse IP complète non incluse.
+  `;
+
+  const response = await fetch(FORM_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    body: JSON.stringify({
+      name: "Notification de visite",
+      message: message,
+      _subject: "Nouvelle visite sur le site",
+      _template: "table",
+      _captcha: "false"
+    })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || result.success === "false") {
+    throw new Error("Échec de l'envoi email");
+  }
+
+  try {
+    localStorage.setItem(STORAGE_KEY, String(now));
+  } catch (error) {
+    // La notification a été envoyée.
+  }
+}
 
 async function detectLocation() {
 
@@ -178,24 +238,6 @@ async function detectLocation() {
       throw new Error("Localisation impossible");
     }
 
-    document.getElementById("city").textContent =
-      data.city || "Inconnue";
-
-    document.getElementById("region").textContent =
-      data.region || "Inconnue";
-
-    document.getElementById("country").textContent =
-      data.country || "Inconnu";
-
-    document.getElementById("ip").textContent =
-      data.ip || "Non disponible";
-
-    document.getElementById("latitude").textContent =
-      data.latitude ?? "Non disponible";
-
-    document.getElementById("longitude").textContent =
-      data.longitude ?? "Non disponible";
-
     const lat = Number(data.latitude);
     const lon = Number(data.longitude);
 
@@ -203,31 +245,66 @@ async function detectLocation() {
       throw new Error("Coordonnées indisponibles");
     }
 
-    const map = L.map("map").setView([lat, lon], 10);
+    const location = {
+      city: data.city || "Inconnue",
+      region: data.region || "Inconnue",
+      country: data.country || "Inconnu",
+      latitude: lat.toFixed(2),
+      longitude: lon.toFixed(2)
+    };
+
+    document.getElementById("city").textContent =
+      location.city;
+
+    document.getElementById("region").textContent =
+      location.region;
+
+    document.getElementById("country").textContent =
+      location.country;
+
+    document.getElementById("latitude").textContent =
+      location.latitude;
+
+    document.getElementById("longitude").textContent =
+      location.longitude;
+
+    document.getElementById("date").textContent =
+      new Date().toLocaleString("fr-FR");
+
+    // Carte avec zone approximative.
+    const map = L.map("map").setView([lat, lon], 8);
 
     L.tileLayer(
       "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
       {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19
+        attribution: "&copy; OpenStreetMap contributors"
       }
     ).addTo(map);
 
-    L.marker([lat, lon])
-      .addTo(map)
-      .bindPopup("Zone géographique estimée")
-      .openPopup();
+    L.circle([lat, lon], {
+      radius: 15000,
+      color: "#a78bfa",
+      fillColor: "#a78bfa",
+      fillOpacity: 0.2
+    }).addTo(map).bindPopup("Zone géographique estimée");
 
     status.textContent =
-      "Localisation approximative obtenue.";
+      "Zone géographique estimée.";
+
+    // Notification email automatique.
+    try {
+      await sendNotification(location);
+      console.log("Notification envoyée.");
+    } catch (error) {
+      console.error("Erreur email :", error);
+    }
 
   } catch (error) {
 
     status.textContent =
-      "Impossible de déterminer la localisation. Réessayez ultérieurement.";
+      "Localisation momentanément indisponible.";
 
     console.error(error);
-
   }
 }
 
