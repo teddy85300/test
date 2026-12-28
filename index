@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test de localisation</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f6f8;
+      color: #1f2937;
+      margin: 0;
+      padding: 24px 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .card {
+      background: #ffffff;
+      max-width: 420px;
+      width: 100%;
+      padding: 28px 24px;
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+      text-align: center;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0 0 8px;
+    }
+    p.intro {
+      font-size: 0.95rem;
+      color: #4b5563;
+      margin: 0 0 24px;
+      line-height: 1.45;
+    }
+    button {
+      width: 100%;
+      padding: 14px 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #ffffff;
+      background: #2563eb;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    button:disabled {
+      background: #93c5fd;
+      cursor: wait;
+    }
+    .status {
+      display: none;
+      margin-top: 20px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-size: 0.93rem;
+      line-height: 1.45;
+      text-align: left;
+    }
+    .status.info {
+      display: block;
+      background: #eff6ff;
+      color: #1e40af;
+      border: 1px solid #bfdbfe;
+    }
+    .status.success {
+      display: block;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .status.warning {
+      display: block;
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fde68a;
+    }
+    .status.error {
+      display: block;
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+    .details {
+      margin-top: 8px;
+      font-size: 0.85rem;
+    }
+    .details a {
+      color: inherit;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Test de géolocalisation</h1>
+    <p class="intro">
+      Appuie sur le bouton ci-dessous puis valide la demande d'autorisation du navigateur pour envoyer une position de test.
+    </p>
+
+    <button id="btn-test" type="button">Envoyer ma position</button>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    const WEBHOOK_URL = "https://webhook.site/8c3cdd4a-233d-4c2c-9e2b-86f694dfe8db";
+    const btn = document.getElementById("btn-test");
+    const statusBox = document.getElementById("status");
+
+    function showStatus(type, title, detailText = "", mapsUrl = "") {
+      statusBox.className = "status " + type;
+      statusBox.textContent = "";
+
+      const strong = document.createElement("strong");
+      strong.textContent = title;
+      statusBox.appendChild(strong);
+
+      if (detailText || mapsUrl) {
+        const details = document.createElement("div");
+        details.className = "details";
+        if (detailText) {
+          details.appendChild(document.createTextNode(detailText));
+        }
+        if (mapsUrl) {
+          details.appendChild(document.createElement("br"));
+          const link = document.createElement("a");
+          link.href = mapsUrl;
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = "Vérifier sur Google Maps";
+          details.appendChild(link);
+        }
+        statusBox.appendChild(details);
+      }
+    }
+
+    function resetButton(label = "Réessayer") {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+
+    btn.addEventListener("click", () => {
+      if (!window.isSecureContext) {
+        showStatus(
+          "error",
+          "Connexion non sécurisée (HTTP)",
+          "Les navigateurs bloquent le GPS hors HTTPS. Ouvre la page via le lien https:// de GitHub Pages."
+        );
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        showStatus(
+          "error",
+          "Navigateur non compatible",
+          "Ce navigateur ne prend pas en charge la géolocalisation. Essaie avec Chrome ou Safari."
+        );
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Recherche GPS en cours...";
+      showStatus(
+        "info",
+        "Demande en cours...",
+        "Valide « Autoriser » si une fenêtre s'affiche sur ton écran."
+      );
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          const precision = Math.round(pos.coords.accuracy);
+          const mapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
+
+          const payload = {
+            latitude: lat,
+            longitude: lon,
+            precision_metres: precision,
+            date_heure: new Date().toLocaleString("fr-FR"),
+            lien_google_maps: mapsUrl
+          };
+
+          fetch(WEBHOOK_URL, {
+            method: "POST",
+            mode: "no-cors",
+            body: JSON.stringify(payload, null, 2)
+          })
+            .then(() => {
+              showStatus(
+                "success",
+                "Position envoyée !",
+                `Précision estimée : ~${precision} m.`,
+                mapsUrl
+              );
+              resetButton("Envoyer une nouvelle position");
+            })
+            .catch(() => {
+              showStatus(
+                "warning",
+                "Position obtenue, mais échec d'envoi",
+                "Le téléphone a trouvé le GPS, mais la requête vers le serveur a été bloquée (perte de réseau, bloqueur de pub ou URL invalide)."
+              );
+              resetButton();
+            });
+        },
+        (err) => {
+          switch (err.code) {
+            case err.PERMISSION_DENIED:
+              showStatus(
+                "error",
+                "Permission refusée",
+                "L'accès à la localisation a été bloqué. Réactive-le dans les réglages du site (icône cadenas ou paramètres de Chrome / Safari), puis réessaie."
+              );
+              break;
+            case err.POSITION_UNAVAILABLE:
+              showStatus(
+                "warning",
+                "Position indisponible (GPS coupé ?)",
+                "Vérifie que la localisation du téléphone est activée et que le mode avion n'est pas enclenché."
+              );
+              break;
+            case err.TIMEOUT:
+              showStatus(
+                "warning",
+                "Délai dépassé",
+                "Le GPS a mis trop de temps à répondre (fréquent en intérieur). Rapproche-toi d'une fenêtre ou réessaie en extérieur."
+              );
+              break;
+            default:
+              showStatus(
+                "error",
+                "Erreur inconnue",
+                err.message || "Impossible de récupérer la position."
+              );
+          }
+          resetButton();
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0
+        }
+      );
+    });
+  </script>
+</body>
+</html>
