@@ -52,9 +52,7 @@
 <script>
 "use strict";
 
-const FORM_ENDPOINT =
-  "https://formsubmit.co/ajax/37b0725f98a77c6a4ebbb963208666ad";
-
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz9M5vD2KLKGH_A3oNmAevy0lVYcrWhN6U6ElT7EBgxWwYtshCWGAc16vZN_Eu9P0vN7A/exec";
 const COOLDOWN = 30 * 60 * 1000;
 const STORAGE_KEY = "visit_notification_last";
 
@@ -82,16 +80,15 @@ async function collectAndNotify() {
       return;
     }
 
-    // 1. Estimation IP isolée : si elle échoue, FormSubmit est quand même appelé
-    let localisationTexte = "Estimation IP indisponible ou bloquée";
+    let localisation = "Estimation IP indisponible ou bloquée";
 
     try {
-      const response = await fetch("https://ipwho.is/", {
+      const geoRes = await fetch("https://ipwho.is/", {
         method: "GET"
       });
-      const geo = await response.json();
+      const geo = await geoRes.json();
 
-      if (response.ok && geo.success) {
+      if (geoRes.ok && geo.success) {
         const lat = Number(geo.latitude);
         const lon = Number(geo.longitude);
         const coords =
@@ -99,17 +96,17 @@ async function collectAndNotify() {
             ? `${lat.toFixed(2)}, ${lon.toFixed(2)}`
             : "Inconnues";
 
-        localisationTexte = [
+        localisation = [
           "Ville : " + (geo.city || "Inconnue"),
           "Région : " + (geo.region || "Inconnue"),
           "Pays : " + (geo.country || "Inconnu"),
           "Coordonnées approx. : " + coords
         ].join("\n");
       } else {
-        console.warn("ipwho.is a échoué :", response.status, geo.message);
+        console.warn("ipwho.is a échoué :", geoRes.status, geo.message);
       }
-    } catch (geoError) {
-      console.warn("Appel ipwho.is bloqué ou en erreur :", geoError);
+    } catch (geoErr) {
+      console.warn("Appel ipwho.is bloqué ou en erreur :", geoErr);
     }
 
     const date = new Date().toLocaleString("fr-FR", {
@@ -119,47 +116,31 @@ async function collectAndNotify() {
     const message = [
       "Nouvelle visite sur le site",
       "",
-      localisationTexte,
+      localisation,
       "Date et heure : " + date,
       "",
       "Localisation estimée par adresse IP."
     ].join("\n");
 
-    // 2. Envoi vers FormSubmit avec journalisation de la réponse
-    const emailResponse = await fetch(FORM_ENDPOINT, {
+    const res = await fetch(SCRIPT_URL, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-      },
       body: JSON.stringify({
-        name: "Visite du site",
-        message: message,
-        _subject: "Nouvelle visite du site - " + date,
-        _template: "table",
-        _captcha: "false"
+        subject: "Nouvelle visite du site - " + date,
+        message: message
       })
     });
 
-    const rawText = await emailResponse.text();
-    let result = null;
-    try {
-      result = JSON.parse(rawText);
-    } catch {
-      console.error("Réponse non-JSON de FormSubmit :", emailResponse.status, rawText);
-      return;
-    }
+    const responseText = await res.text();
+    console.log("Réponse Google Apps Script :", res.status, responseText);
 
-    console.log("Réponse FormSubmit :", emailResponse.status, result);
-
-    if (!emailResponse.ok || (result.success !== true && result.success !== "true")) {
-      throw new Error(result.message || "Échec de l'envoi du mail");
+    if (!res.ok || responseText.trim() !== "OK") {
+      throw new Error("Échec de l'envoi (statut " + res.status + ")");
     }
 
     saveLastVisit();
     console.log("Notification envoyée.");
-  } catch (error) {
-    console.error("Erreur :", error);
+  } catch (err) {
+    console.error("Erreur :", err);
   }
 }
 
