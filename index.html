@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -59,61 +58,74 @@ const FORM_ENDPOINT =
 const COOLDOWN = 30 * 60 * 1000;
 const STORAGE_KEY = "visit_notification_last";
 
-async function collectAndNotify() {
-
+function getLastVisit() {
   try {
+    return Number(localStorage.getItem(STORAGE_KEY) || 0);
+  } catch (e) {
+    console.warn("localStorage inaccessible :", e);
+    return 0;
+  }
+}
 
-    // Éviter les notifications répétées pendant 30 minutes.
-    const lastVisit = Number(
-      localStorage.getItem(STORAGE_KEY) || 0
-    );
+function saveLastVisit() {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(Date.now()));
+  } catch (e) {
+    console.warn("Écriture localStorage impossible :", e);
+  }
+}
 
-    if (Date.now() - lastVisit < COOLDOWN) {
+async function collectAndNotify() {
+  try {
+    if (Date.now() - getLastVisit() < COOLDOWN) {
+      console.log("Ignoré : délai de 30 min non écoulé.");
       return;
     }
 
-    // Estimation géographique par IP.
-    const response = await fetch("https://ipwho.is/", {
-      method: "GET"
-    });
+    // 1. Estimation IP isolée : si elle échoue, FormSubmit est quand même appelé
+    let localisationTexte = "Estimation IP indisponible ou bloquée";
 
-    if (!response.ok) {
-      throw new Error("Service IP indisponible");
-    }
+    try {
+      const response = await fetch("https://ipwho.is/", {
+        method: "GET"
+      });
+      const geo = await response.json();
 
-    const geo = await response.json();
+      if (response.ok && geo.success) {
+        const lat = Number(geo.latitude);
+        const lon = Number(geo.longitude);
+        const coords =
+          Number.isFinite(lat) && Number.isFinite(lon)
+            ? `${lat.toFixed(2)}, ${lon.toFixed(2)}`
+            : "Inconnues";
 
-    if (!geo.success) {
-      throw new Error("Géolocalisation indisponible");
-    }
-
-    const latitude = Number(geo.latitude);
-    const longitude = Number(geo.longitude);
-
-    if (!Number.isFinite(latitude) ||
-        !Number.isFinite(longitude)) {
-      throw new Error("Coordonnées invalides");
+        localisationTexte = [
+          "Ville : " + (geo.city || "Inconnue"),
+          "Région : " + (geo.region || "Inconnue"),
+          "Pays : " + (geo.country || "Inconnu"),
+          "Coordonnées approx. : " + coords
+        ].join("\n");
+      } else {
+        console.warn("ipwho.is a échoué :", response.status, geo.message);
+      }
+    } catch (geoError) {
+      console.warn("Appel ipwho.is bloqué ou en erreur :", geoError);
     }
 
     const date = new Date().toLocaleString("fr-FR", {
       timeZone: "Europe/Paris"
     });
 
-    // Informations géographiques transmises.
     const message = [
       "Nouvelle visite sur le site",
       "",
-      "Ville : " + (geo.city || "Inconnue"),
-      "Région : " + (geo.region || "Inconnue"),
-      "Pays : " + (geo.country || "Inconnu"),
-      "Latitude approximative : " + latitude.toFixed(2),
-      "Longitude approximative : " + longitude.toFixed(2),
+      localisationTexte,
       "Date et heure : " + date,
       "",
       "Localisation estimée par adresse IP."
     ].join("\n");
 
-    // Envoi de la notification.
+    // 2. Envoi vers FormSubmit avec journalisation de la réponse
     const emailResponse = await fetch(FORM_ENDPOINT, {
       method: "POST",
       headers: {
@@ -123,34 +135,35 @@ async function collectAndNotify() {
       body: JSON.stringify({
         name: "Visite du site",
         message: message,
-        _subject: "Nouvelle visite du site",
-        _template: "table"
+        _subject: "Nouvelle visite du site - " + date,
+        _template: "table",
+        _captcha: "false"
       })
     });
 
-    const result = await emailResponse.json();
-
-    if (!emailResponse.ok ||
-        (result.success !== true &&
-         result.success !== "true")) {
-      throw new Error("Échec de l'envoi du mail");
+    const rawText = await emailResponse.text();
+    let result = null;
+    try {
+      result = JSON.parse(rawText);
+    } catch {
+      console.error("Réponse non-JSON de FormSubmit :", emailResponse.status, rawText);
+      return;
     }
 
-    localStorage.setItem(
-      STORAGE_KEY,
-      String(Date.now())
-    );
+    console.log("Réponse FormSubmit :", emailResponse.status, result);
 
+    if (!emailResponse.ok || (result.success !== true && result.success !== "true")) {
+      throw new Error(result.message || "Échec de l'envoi du mail");
+    }
+
+    saveLastVisit();
     console.log("Notification envoyée.");
-
   } catch (error) {
     console.error("Erreur :", error);
   }
 }
 
-// Lancement automatique.
 collectAndNotify();
-
 </script>
 
 </body>
